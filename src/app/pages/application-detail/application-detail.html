@@ -1,0 +1,277 @@
+<div class="detail-page" *ngIf="application$ | async as app">
+    <div class="page-header">
+        <div class="header-main">
+            <button class="btn-back" routerLink="/dashboard">← Retour</button>
+            <h1>Dossier #{{ app.reference }}</h1>
+            <span class="badge" [ngClass]="'status-' + getStatusClass(app.status)">
+                {{ app.status }}
+            </span>
+        </div>
+        <div class="header-actions" *ngIf="(store.userRole$ | async) === 'Agent'">
+            <button class="primary" *ngIf="app.status === 'Soumis'" (click)="startPreAnalysis(app)">
+                Lancer Pré-analyse
+            </button>
+        </div>
+    </div>
+
+    <div class="detail-grid">
+        <!-- Main Info Col -->
+        <div class="main-col">
+            <!-- Section Info -->
+            <div class="card mb-2">
+                <div class="card-header">
+                    <h3>Information du Demandeur</h3>
+                </div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <label>Nom Complet</label>
+                        <p>{{ app.applicant.firstName }} {{ app.applicant.lastName }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>CIN</label>
+                        <p>{{ app.applicant.cin }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Email</label>
+                        <p>{{ app.applicant.email }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Téléphone</label>
+                        <p>{{ app.applicant.phone }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Revenus</label>
+                        <p>{{ app.applicant.revenues | currency:'EUR' }} / mois</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Charges</label>
+                        <p>{{ app.applicant.charges | currency:'EUR' }} / mois</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section Loan -->
+            <div class="card mb-2">
+                <div class="card-header">
+                    <h3>Détails du Crédit</h3>
+                </div>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <label>Type de bien</label>
+                        <p>{{ app.loanDetails.propertyType }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Prix du bien</label>
+                        <p>{{ app.loanDetails.propertyPrice | currency:'EUR' }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Apport Personnel</label>
+                        <p>{{ app.loanDetails.downPayment | currency:'EUR' }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Montant du prêt</label>
+                        <p class="highlight">{{ app.loanDetails.loanAmount | currency:'EUR' }}</p>
+                    </div>
+                    <div class="info-item">
+                        <label>Durée</label>
+                        <p>{{ app.loanDetails.durationYears }} ans</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section Eligibility (Agent or Post-Soumis) -->
+            <div class="card mb-2" *ngIf="eligibilityResult && app.status !== 'Brouillon'">
+                <div class="card-header">
+                    <h3>Résultat Pré-analyse Système</h3>
+                    <span class="score-badge" [ngClass]="eligibilityResult.score.toLowerCase()">
+                        Score: {{ eligibilityResult.score }}
+                    </span>
+                </div>
+                <div class="eligibility-content">
+                    <div class="metrics">
+                        <div class="metric">
+                            <label>Taux d'endettement</label>
+                            <div class="progress-bar">
+                                <div class="fill" [style.width.%]="eligibilityResult.debtRatio * 100"
+                                    [ngClass]="eligibilityResult.debtRatio > 0.4 ? 'high' : 'low'"></div>
+                            </div>
+                            <span>{{ eligibilityResult.debtRatio | percent:'1.1-1' }}</span>
+                        </div>
+                    </div>
+                    <div class="recommendations">
+                        <h4>Recommandations :</h4>
+                        <ul>
+                            <li *ngFor="let rec of eligibilityResult.recommendations">{{ rec }}</li>
+                        </ul>
+                    </div>
+
+                    <div class="agent-actions mt-1"
+                        *ngIf="(store.userRole$ | async) === 'Agent' && app.status === 'Pré-analyse'">
+                        <button class="secondary" (click)="requestDocuments(app)">Demander Documents</button>
+                        <button class="primary" (click)="sendToFinalAnalysis(app)">Continuer l'analyse</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section Documents -->
+            <div class="card mb-2"
+                *ngIf="app.status === 'Documents requis' || app.documents.length > 0 || (store.userRole$ | async) === 'Agent'">
+                <div class="card-header">
+                    <h3>Pièces Justificatives</h3>
+                    <div class="progress-info" *ngIf="app.status === 'Documents requis'">
+                        Progression: {{ getProgression(app) }}%
+                    </div>
+                </div>
+                <div class="doc-list">
+                    <div class="doc-item"
+                        *ngFor="let type of ['CIN', 'Bulletins de salaire', 'Relevés bancaires', 'Promesse de vente']">
+                        <div class="doc-info">
+                            <span class="doc-icon">📄</span>
+                            <span class="doc-name">{{ type }}</span>
+                        </div>
+                        <div class="doc-status">
+                            <ng-container *ngIf="getDocStatus(app, type) as doc; else missing">
+                                <span class="badge" [ngClass]="doc.status.toLowerCase()">{{ doc.status }}</span>
+                                <span class="file-name" *ngIf="doc.status !== 'Manquant'">{{ doc.fileName }}</span>
+                                <button class="btn-icon"
+                                    *ngIf="(store.userRole$ | async) === 'Agent' && doc.status === 'Reçu'"
+                                    (click)="rejectDocument(app, doc.id)">❌</button>
+                            </ng-container>
+                            <ng-template #missing>
+                                <span class="badge manquant">Manquant</span>
+                            </ng-template>
+                        </div>
+                        <div class="doc-actions"
+                            *ngIf="(store.userRole$ | async) === 'Client' && app.status === 'Documents requis'">
+                            <button class="btn-sm secondary" (click)="simulateFileUpload(app, type)">Upload</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer mt-1"
+                    *ngIf="(store.userRole$ | async) === 'Agent' && app.status === 'Documents requis' && getProgression(app) === 100">
+                    <button class="primary w-full" (click)="sendToFinalAnalysis(app)">Tous les docs sont reçus ->
+                        Analyse Finale</button>
+                </div>
+            </div>
+
+            <!-- Section Analyse Finale (Agent) -->
+            <div class="card mb-2" *ngIf="(store.userRole$ | async) === 'Agent' && app.status === 'Analyse finale'">
+                <div class="card-header">
+                    <h3>Décision Finale Agent</h3>
+                </div>
+                <div class="decision-form">
+                    <div class="checklist">
+                        <label class="checkbox-item">
+                            <input type="checkbox" [(ngModel)]="checklist.revenuesStable"> Revenus stables vérifiés
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" [(ngModel)]="checklist.debtAcceptable"> Endettement acceptable
+                        </label>
+                        <label class="checkbox-item">
+                            <input type="checkbox" [(ngModel)]="checklist.docsComplete"> Documents complets et conformes
+                        </label>
+                    </div>
+                    <div class="form-group mt-1">
+                        <label>Commentaire / Motif</label>
+                        <textarea [(ngModel)]="decisionComment"
+                            placeholder="Indiquer les raisons de la décision..."></textarea>
+                    </div>
+                    <div class="decision-actions">
+                        <button class="danger" (click)="refuseApplication(app)">Refuser le dossier</button>
+                        <button class="primary"
+                            [disabled]="!checklist.revenuesStable || !checklist.debtAcceptable || !checklist.docsComplete"
+                            (click)="generateOffer(app)">
+                            Valider et Générer l'offre
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Section Offre -->
+            <div class="card mb-2 offer-card"
+                *ngIf="app.status === 'Offre générée' || app.status === 'Signature' || app.status === 'Accepté'">
+                <div class="card-header">
+                    <h3>Offre de Crédit Simulée</h3>
+                    <span class="badge status-offre-generee">VALIDE</span>
+                </div>
+                <div class="offer-details">
+                    <div class="offer-grid">
+                        <div class="offer-item">
+                            <label>Montant Financé</label>
+                            <p>{{ app.loanDetails.loanAmount | currency:'EUR' }}</p>
+                        </div>
+                        <div class="offer-item">
+                            <label>Taux Fixe (Nominal)</label>
+                            <p>4.00%</p>
+                        </div>
+                        <div class="offer-item">
+                            <label>Durée</label>
+                            <p>{{ app.loanDetails.durationYears }} ans</p>
+                        </div>
+                        <div class="offer-item">
+                            <label>Mensualité Estimée</label>
+                            <p class="highlight">{{ calculateMonthlyPayment(app.loanDetails.loanAmount,
+                                app.loanDetails.durationYears) | currency:'EUR' }}</p>
+                        </div>
+                    </div>
+
+                    <div class="signature-section mt-2"
+                        *ngIf="(store.userRole$ | async) === 'Client' && app.status === 'Offre générée'">
+                        <button class="primary w-full" (click)="acceptOffer(app)">
+                            Accepter et passer à la signature
+                        </button>
+                    </div>
+
+                    <div class="signature-form mt-2"
+                        *ngIf="(store.userRole$ | async) === 'Client' && app.status === 'Signature'">
+                        <h4>Signature Électronique</h4>
+                        <p class="text-muted mb-1">Un code OTP a été envoyé à {{ app.applicant.phone }} (Simulation:
+                            123456)</p>
+
+                        <div class="form-group mb-1">
+                            <label class="checkbox-item">
+                                <input type="checkbox" [(ngModel)]="acceptConditions"> J'accepte les conditions
+                                générales de l'offre de prêt.
+                            </label>
+                        </div>
+
+                        <div class="otp-input-group">
+                            <input type="text" [(ngModel)]="signatureName" placeholder="Votre nom (Signature)"
+                                class="mb-1">
+                            <div class="otp-row">
+                                <input type="text" [(ngModel)]="otp" placeholder="Code OTP (123456)">
+                                <button class="primary" (click)="signOffer(app)">Signer</button>
+                            </div>
+                        </div>
+                        <p class="error-text" *ngIf="otpError">Code OTP incorrect (essayez 123456)</p>
+                    </div>
+
+                    <div class="receipt mt-2" *ngIf="app.status === 'Accepté'">
+                        <div class="success-banner">
+                            🎉 Félicitations ! Votre crédit est accepté et signé.
+                        </div>
+                        <button class="secondary mt-1" (click)="printReceipt()">🖨️ Imprimer mon reçu</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar Col (History) -->
+        <div class="side-col">
+            <div class="card timeline-card">
+                <h3>Historique du dossier</h3>
+                <div class="timeline">
+                    <div class="timeline-item" *ngFor="let h of app.history.slice().reverse()">
+                        <div class="timeline-marker" [ngClass]="'status-' + getStatusClass(h.newStatus)"></div>
+                        <div class="timeline-content">
+                            <div class="time">{{ h.date | date:'dd/MM HH:mm' }}</div>
+                            <div class="status-name">{{ h.newStatus }}</div>
+                            <div class="actor">Par {{ h.actor }}</div>
+                            <div class="comment" *ngIf="h.comment">{{ h.comment }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
